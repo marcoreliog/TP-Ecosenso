@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EcoSenso - Sistema de Monitoramento Universal</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <style>
+        /* --- VARIÁVEIS CSS (THEMING) --- */
+        :root {
+            /* Tema Padrão (Dark/Cyberpunk) */
+            --bg-body: #0b1120;
+            --bg-panel: #151e32;
+            --bg-input: #0b1120;
+            --border: #334155;
+            --text-main: #e2e8f0;
+            --text-muted: #94a3b8;
+            --accent: #3b82f6;
+            --danger: #ef4444;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --map-grid: rgba(51, 65, 85, 0.3);
+            --shadow: rgba(0,0,0,0.5);
+            --font-scale: 16px; /* Base para Zoom */
+        }
+
+        /* Tema Claro (Acessibilidade) */
+        [data-theme="light"] {
+            --bg-body: #f8fafc;
+            --bg-panel: #ffffff;
+            --bg-input: #f1f5f9;
+            --border: #cbd5e1;
+            --text-main: #0f172a;
+            --text-muted: #475569;
+            --accent: #2563eb; /* Azul mais escuro para contraste */
+            --danger: #dc2626;
+            --success: #16a34a;
+            --warning: #d97706;
+            --map-grid: rgba(148, 163, 184, 0.4);
+            --shadow: rgba(0,0,0,0.1);
+        }
+
+        * { box-sizing: border-box; user-select: none; }
+        
+        html { font-size: var(--font-scale); transition: font-size 0.2s; }
+
+        body {
+            margin: 0; font-family: 'Segoe UI', 'Roboto', monospace; 
+            background: var(--bg-body); color: var(--text-main); 
+            display: flex; height: 100vh; overflow: hidden;
+            transition: background 0.3s, color 0.3s;
+        }
+
+        /* --- LOGIN SCREEN --- */
+        .login-overlay {
+            position: fixed; inset: 0; background: var(--bg-body); z-index: 9999;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            transition: opacity 0.8s;
+        }
+        .login-box {
+            width: 350px; padding: 40px; border: 1px solid var(--border); border-radius: 8px;
+            background: var(--bg-panel); backdrop-filter: blur(10px);
+            text-align: center; box-shadow: 0 0 50px rgba(59, 130, 246, 0.2);
+        }
+        .login-input {
+            width: 100%; background: var(--bg-input); border: 1px solid var(--border); color: var(--accent);
+            padding: 12px; margin: 20px 0; font-family: monospace; letter-spacing: 2px; text-align: center; font-size: 1.2rem;
+        }
+        .loading-bar {
+            height: 4px; background: var(--border); width: 100%; margin-top: 20px; position: relative; overflow: hidden; display: none;
+        }
+        .loading-progress {
+            position: absolute; height: 100%; width: 50%; background: var(--accent); animation: load 1s infinite linear;
+        }
+        @keyframes load { 0% { left: -50%; } 100% { left: 100%; } }
+
+        /* --- SIDEBAR --- */
+        .sidebar {
+            width: 320px; background: var(--bg-panel); border-right: 1px solid var(--border);
+            display: flex; flex-direction: column; z-index: 20; box-shadow: 5px 0 15px var(--shadow);
+            transition: background 0.3s;
+        }
+        .logo {
+            padding: 20px; font-size: 1.2rem; font-weight: bold; color: var(--accent);
+            border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;
+        }
+        .net-status-btn {
+            cursor: pointer; padding: 8px; border-radius: 4px; transition: 0.2s;
+        }
+        .net-status-btn:hover { background: rgba(125,125,125,0.1); }
+        .net-status-btn.offline { color: var(--danger); animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0.5; } }
+
+        .search-box { padding: 15px; border-bottom: 1px solid var(--border); }
+        .search-input {
+            width: 100%; background: var(--bg-input); border: 1px solid var(--border);
+            padding: 10px; color: var(--text-main); border-radius: 4px; outline: none; font-family: inherit;
+        }
+        .search-input:focus { border-color: var(--accent); }
+
+        .sensor-list { flex: 1; overflow-y: auto; list-style: none; padding: 0; margin: 0; }
+        .sensor-item {
+            padding: 15px; border-bottom: 1px solid var(--border); cursor: pointer;
+            transition: all 0.2s; border-left: 4px solid transparent; opacity: 1;
+        }
+        .sensor-item:hover { background: rgba(125,125,125,0.05); padding-left: 20px; }
+        .sensor-item.offline { opacity: 0.5; filter: grayscale(1); pointer-events: none; }
+        .sensor-item.critical { border-left-color: var(--danger); background: rgba(239, 68, 68, 0.1); }
+        
+        .sidebar-footer { padding: 15px; border-top: 1px solid var(--border); }
+        .btn-terminal {
+            width: 100%; background: #000; color: #00ff41; border: 1px solid var(--border);
+            padding: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px;
+            font-family: 'Courier New', monospace; font-weight: bold; transition: 0.2s;
+        }
+        .btn-terminal:hover { box-shadow: 0 0 10px rgba(0, 255, 65, 0.2); }
+
+        /* --- MAIN VIEW --- */
+        .main-view { flex: 1; display: flex; flex-direction: column; position: relative; }
+
+        .map-area {
+            flex: 1; position: relative; overflow: hidden;
+            background-color: var(--bg-body);
+            background-image: 
+                linear-gradient(var(--map-grid) 1px, transparent 1px),
+                linear-gradient(90deg, var(--map-grid) 1px, transparent 1px);
+            background-size: 40px 40px;
+            transition: background 0.3s;
+        }
+
+        .system-footer {
+            height: 35px; background: var(--bg-panel); border-top: 1px solid var(--border);
+            display: flex; align-items: center; justify-content: flex-end; padding: 0 20px; gap: 20px;
+            font-family: monospace; font-size: 0.9rem; color: var(--text-muted); z-index: 50;
+        }
+        .status-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--success); }
+
+        /* RADAR LAYER */
+        .weather-layer {
+            position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1s;
+            background: radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.2), transparent 70%),
+                        url('data:image/svg+xml;utf8,<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><filter id="noise"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(%23noise)" opacity="0.4"/></svg>');
+            mix-blend-mode: overlay;
+        }
+        .weather-layer.active { opacity: 1; animation: storm 20s linear infinite; }
+        @keyframes storm { 0% { background-position: 0% 0%; } 100% { background-position: 100% 100%; } }
+
+        /* PINOS */
+        .pin {
+            position: absolute; width: 18px; height: 18px; border-radius: 50%;
+            background: var(--success); box-shadow: 0 0 10px var(--success); border: 2px solid #fff;
+            cursor: pointer; transition: transform 0.2s; z-index: 10;
+        }
+        /* Acessibilidade: Rótulos visíveis no hover ou sempre se quiser */
+        .pin::after {
+            content: attr(title); position: absolute; top: -30px; left: 50%; transform: translateX(-50%);
+            background: var(--bg-panel); color: var(--text-main); padding: 4px 8px; border-radius: 4px; font-size: 0.8rem; border: 1px solid var(--border);
+            white-space: nowrap; pointer-events: none; opacity: 0; transition: 0.2s; font-weight: bold;
+            box-shadow: 0 2px 5px var(--shadow);
+        }
+        .pin:hover { transform: scale(1.3); z-index: 100; }
+        .pin:hover::after { opacity: 1; top: -40px; }
+        .pin.critical { background: var(--danger); box-shadow: 0 0 0 rgba(239, 68, 68, 0.7); animation: pulse 1s infinite; }
+        .pin.offline { background: #555; box-shadow: none; border-color: #999; }
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); } 100% { box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); } }
+
+        /* MAP CONTROLS & ACCESSIBILITY TOOLBAR */
+        .toolbar {
+            position: absolute; top: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 50;
+        }
+        .tool-btn {
+            background: var(--bg-panel); border: 1px solid var(--border); color: var(--text-main);
+            width: 45px; height: 45px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+            transition: 0.2s; box-shadow: 0 4px 6px var(--shadow);
+        }
+        .tool-btn:hover, .tool-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+        
+        /* Menu de Acessibilidade (Expansível) */
+        .access-menu {
+            position: absolute; top: 0; right: 60px; background: var(--bg-panel); border: 1px solid var(--border);
+            border-radius: 8px; padding: 10px; display: none; width: 200px;
+            box-shadow: 0 4px 15px var(--shadow); flex-direction: column; gap: 8px;
+        }
+        .access-menu.open { display: flex; }
+        .access-item { display: flex; justify-content: space-between; align-items: center; font-size: 0.9rem; }
+        
+        /* CONSOLE PANEL */
+        .console-panel {
+            height: 160px; background: #000; border-top: 1px solid var(--border);
+            padding: 10px 15px; font-family: 'Courier New', monospace; font-size: 0.9rem;
+            color: #ccc; overflow-y: auto; display: flex; flex-direction: column-reverse;
+        }
+        .log-entry { margin-top: 4px; border-left: 2px solid transparent; padding-left: 5px; }
+        .log-entry.error { color: #f87171; border-left-color: #f87171; }
+        .log-entry.sys { color: #60a5fa; }
+
+        /* MODAIS */
+        .modal-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 200;
+            display: none; align-items: center; justify-content: center; backdrop-filter: blur(3px);
+        }
+        .modal-overlay.active { display: flex; }
+        .modal-card {
+            background: var(--bg-panel); width: 650px; border-radius: 8px; border: 1px solid var(--border);
+            box-shadow: 0 25px 50px -12px var(--shadow); overflow: hidden; animation: slideIn 0.3s;
+        }
+        @keyframes slideIn { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+        .modal-header { padding: 15px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: rgba(125,125,125,0.1); }
+        .tabs { display: flex; background: rgba(125,125,125,0.05); }
+        .tab { flex: 1; padding: 12px; text-align: center; cursor: pointer; color: var(--text-muted); border-bottom: 3px solid transparent; font-weight: bold; }
+        .tab.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(125,125,125,0.1); }
+        .tab-content { padding: 20px; display: none; }
+        .tab-content.active { display: block; }
+        
+        .btn { padding: 10px 20px; border-radius: 4px; border: none; cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; font-size: 1rem; transition: transform 0.1s; }
+        .btn:active { transform: scale(0.98); }
+        .btn-primary { background: var(--accent); color: white; }
+        .btn-danger { background: var(--danger); color: white; }
+        .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text-main); }
+        
+        /* TERMINAL WINDOW */
+        .terminal-window {
+            width: 700px; height: 500px; background: rgba(10, 10, 15, 0.98); border: 1px solid #333;
+            box-shadow: 0 0 30px rgba(0,0,0,0.8); display: flex; flex-direction: column; font-family: 'Courier New', monospace;
+        }
+        .terminal-header { background: #1f1f1f; padding: 8px 15px; display: flex; gap: 8px; align-items: center; }
+        .dot { width: 12px; height: 12px; border-radius: 50%; background: #555; }
+        .dot.red { background: #ff5f56; } .dot.yellow { background: #ffbd2e; } .dot.green { background: #27c93f; }
+        .terminal-body { flex: 1; padding: 15px; color: #00ff41; overflow-y: auto; font-size: 1rem; }
+        .terminal-input-line { display: flex; gap: 8px; margin-top: 10px; }
+        .terminal-input { background: transparent; border: none; color: white; flex: 1; outline: none; font-family: inherit; font-size: inherit; }
+
+        /* TOAST */
+        .toast {
+            position: fixed; bottom: 80px; right: 20px; background: var(--bg-panel); color: var(--text-main);
+            padding: 15px 20px; border-radius: 6px; border-left: 5px solid var(--accent);
+            box-shadow: 0 5px 15px var(--shadow); transform: translateY(100px); transition: 0.3s; opacity: 0; z-index: 999; font-weight: bold;
+        }
+        .toast.show { transform: translateY(0); opacity: 1; }
+    </style>
+</head>
+<body>
+
+    <div class="login-overlay" id="loginScreen">
+        <div class="login-box">
+            <span class="material-icons" style="font-size: 3rem; color: var(--accent);">verified_user</span>
+            <h2 style="margin: 10px 0; color: var(--text-main);">ACESSO SEGURO</h2>
+            <p style="color: var(--text-muted); font-size: 0.9rem;">REDE ECOSENSO - DEFESA CIVIL</p>
+            <input type="password" class="login-input" placeholder="SENHA (Dig: admin)" onkeypress="if(event.key==='Enter') doLogin()">
+            <button class="btn btn-primary" style="width: 100%;" onclick="doLogin()">AUTENTICAR</button>
+            <div class="loading-bar" id="loginLoader"><div class="loading-progress"></div></div>
+        </div>
+    </div>
+
+    <aside class="sidebar">
+        <div class="logo">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <span class="material-icons">water_drop</span> EcoSenso
+            </div>
+            <span class="material-icons net-status-btn" id="netBtn" onclick="toggleNetwork()" title="Simular Falha de Rede" aria-label="Status da Rede">wifi</span>
+        </div>
+        <div class="search-box">
+            <input type="text" class="search-input" placeholder="Buscar Sensor (ID, Local)..." onkeyup="filterList(this.value)" aria-label="Buscar Sensor">
+        </div>
+        <ul class="sensor-list" id="sensorList">
+            </ul>
+        <div class="sidebar-footer">
+            <button class="btn-terminal" onclick="toggleTerminal()" aria-label="Abrir Terminal">
+                <span class="material-icons">terminal</span> TERMINAL ROOT
+            </button>
+        </div>
+    </aside>
+
+    <main class="main-view">
+        <div class="map-area">
+            <div class="weather-layer" id="weatherLayer"></div>
+
+            <div class="toolbar">
+                <div style="position:relative">
+                    <button class="tool-btn" onclick="toggleAccessMenu()" title="Acessibilidade" aria-label="Menu de Acessibilidade">
+                        <span class="material-icons">accessibility_new</span>
+                    </button>
+                    <div class="access-menu" id="accessMenu">
+                        <div class="access-item">
+                            <span>Modo Claro</span>
+                            <span class="material-icons" style="cursor:pointer" onclick="toggleTheme()">light_mode</span>
+                        </div>
+                        <div class="access-item">
+                            <span>Zoom Texto</span>
+                            <div style="display:flex; gap:5px">
+                                <button class="btn-outline" style="padding:2px 8px" onclick="changeZoom(-1)">A-</button>
+                                <button class="btn-outline" style="padding:2px 8px" onclick="changeZoom(1)">A+</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <button class="tool-btn" title="Radar Chuva" onclick="toggleWeather(this)">
+                    <span class="material-icons">thunderstorm</span>
+                </button>
+                <button class="tool-btn" title="Centralizar" onclick="resetMap()">
+                    <span class="material-icons">my_location</span>
+                </button>
+            </div>
+
+            <div class="pin" style="top: 25%; left: 45%;" title="S-305: Barragem Pampulha" onclick="openSensor('S-305')"></div>
+            <div class="pin" style="top: 10%; left: 50%;" title="S-402: Vilarinho" onclick="openSensor('S-402')"></div>
+            <div class="pin" id="pin-S-204" style="top: 20%; left: 65%;" title="S-204: Córrego do Onça" onclick="openSensor('S-204')"></div>
+            <div class="pin" style="top: 55%; left: 55%;" title="S-510: Arrudas Centro" onclick="openSensor('S-510')"></div>
+            <div class="pin" style="top: 65%; left: 35%;" title="S-601: Tereza Cristina" onclick="openSensor('S-601')"></div>
+            <div class="pin" style="top: 60%; left: 52%;" title="S-715: Córrego do Leitão" onclick="openSensor('S-715')"></div>
+            <div class="pin" style="top: 60%; left: 20%;" title="S-808: Ferrugem/Contagem" onclick="openSensor('S-808')"></div>
+            
+            <div style="position:absolute; bottom:10px; left:10px; color:var(--text-muted); font-size:0.8rem; pointer-events:none; font-weight:bold;">
+                LAT: -19.916681 | LON: -43.934493 | ECOSENSO GRID v5.0
+            </div>
+        </div>
+
+        <div class="console-panel" id="console">
+            <div class="log-entry sys">> Sistema EcoSenso v5.0 (Accessibility Patch) inicializado.</div>
+        </div>
+
+        <footer class="system-footer">
+            <div style="display:flex; align-items:center; gap:8px"><span class="status-dot"></span> SERVER: ONLINE</div>
+            <div>PING: <span id="pingVal">24</span>ms</div>
+            <div>MEM: 48%</div>
+        </footer>
+    </main>
+
+    <div class="modal-overlay" id="detailsModal">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div>
+                    <h3 style="margin:0" id="m-title">Sensor Details</h3>
+                    <small style="color:var(--text-muted)" id="m-subtitle">ID: --</small>
+                </div>
+                <button class="btn-outline" onclick="closeModal('detailsModal')" style="border:none; padding:5px" aria-label="Fechar"><span class="material-icons">close</span></button>
+            </div>
+            
+            <div class="tabs">
+                <div class="tab active" onclick="setTab('tab-tele', this)">Telemetria</div>
+                <div class="tab" onclick="setTab('tab-eng', this)">Engenharia</div>
+            </div>
+
+            <div id="tab-tele" class="tab-content active">
+                <div style="display:flex; justify-content:space-between; margin-bottom:15px; gap:10px;">
+                    <div style="background:rgba(125,125,125,0.1); padding:15px; border-radius:4px; flex:1; border:1px solid var(--border)">
+                        <small>Nível Atual</small>
+                        <div style="font-size:1.8rem; font-weight:bold" id="m-level">0 cm</div>
+                    </div>
+                    <div style="background:rgba(125,125,125,0.1); padding:15px; border-radius:4px; flex:1; border:1px solid var(--border)">
+                        <small>Voltagem Bateria</small>
+                        <div style="font-size:1.8rem; font-weight:bold" id="m-bat">0 V</div>
+                    </div>
+                </div>
+                
+                <div style="height:250px; background:rgba(255,255,255,0.05); border-radius:4px; padding:10px; border:1px solid var(--border)">
+                    <canvas id="sensorChart"></canvas>
+                </div>
+
+                <div id="crisis-panel" style="display:none; margin-top:15px; padding:15px; background:rgba(239,68,68,0.15); border:1px solid var(--danger); border-radius:6px;">
+                    <div style="display:flex; align-items:center; gap:10px; color:var(--danger); font-weight:bold; margin-bottom:10px;">
+                        <span class="material-icons">warning</span> DETECÇÃO DE CHEIA RÁPIDA
+                    </div>
+                    <p style="font-size:1rem; margin:0 0 15px 0;">Padrão anômalo detectado. Valide imediatamente.</p>
+                    <div style="display:flex; gap:10px;">
+                        <button class="btn btn-danger" onclick="confirmEmergency()">🚨 VALIDAR ALERTA</button>
+                        <button class="btn btn-outline" onclick="closeModal('detailsModal')">Descartar</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-eng" class="tab-content">
+                <p style="color:var(--text-muted);">Comandos LoRaWAN Downlink</p>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:15px; margin-bottom:20px;">
+                    <button class="btn btn-outline" onclick="sendCmd('PING')">PING TEST</button>
+                    <button class="btn btn-outline" onclick="sendCmd('REBOOT')">HARD REBOOT</button>
+                    <button class="btn btn-outline" onclick="sendCmd('CALIBRATE')">CALIBRAR ZERO</button>
+                    <button class="btn btn-outline" onclick="sendCmd('INTERVAL_5S')">MODO EMERGÊNCIA</button>
+                </div>
+                <button class="btn btn-primary" style="width:100%" onclick="downloadReport()">
+                    <span class="material-icons">download</span> Exportar CSV
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="terminalModal">
+        <div class="terminal-window">
+            <div class="terminal-header">
+                <div class="dot red" onclick="toggleTerminal()"></div><div class="dot yellow"></div><div class="dot green"></div>
+                <span style="font-size:0.9rem; color:#888; margin-left:10px">root@ecosenso-srv01:~</span>
+            </div>
+            <div class="terminal-body" id="term-body">
+                <div>EcoSenso OS v5.0 (Linux Kernel 6.8)</div>
+                <div>Type 'help' for available commands.</div><br>
+            </div>
+            <div style="padding: 0 15px 15px 15px;">
+                <div class="terminal-input-line">
+                    <span style="color:#00ff41">root@srv01:~$</span>
+                    <input type="text" class="terminal-input" id="term-input" autocomplete="off" autofocus>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast">Ação realizada com sucesso.</div>
+
+    <script>
+        // --- DADOS DO SISTEMA ---
+        const sensors = [
+            { id: 'S-305', loc: 'Barragem Pampulha', lvl: 110, bat: 4.1, status: 'Normal' },
+            { id: 'S-402', loc: 'Av. Vilarinho', lvl: 15, bat: 3.8, status: 'Normal' },
+            { id: 'S-204', loc: 'Córrego do Onça', lvl: 45, bat: 3.9, status: 'Normal' }, // Alvo Crítico
+            { id: 'S-510', loc: 'Ribeirão Arrudas', lvl: 60, bat: 4.0, status: 'Normal' },
+            { id: 'S-601', loc: 'Tereza Cristina', lvl: 25, bat: 3.6, status: 'Normal' },
+            // NOVOS SENSORES
+            { id: 'S-715', loc: 'Córrego do Leitão', lvl: 12, bat: 4.2, status: 'Normal' },
+            { id: 'S-808', loc: 'Ferrugem/Contagem', lvl: 88, bat: 3.5, status: 'Normal' }
+        ];
+        
+        let chartInstance = null;
+        let isNetworkDown = false;
+        let currentZoom = 16; // px
+
+        // --- ACESSIBILIDADE ---
+        function toggleAccessMenu() {
+            const menu = document.getElementById('accessMenu');
+            menu.classList.toggle('open');
+        }
+
+        function toggleTheme() {
+            const body = document.body;
+            const current = body.getAttribute('data-theme');
+            if(current === 'light') {
+                body.setAttribute('data-theme', 'dark');
+                logSystem("Tema alterado para: DARK MODE", "sys");
+            } else {
+                body.setAttribute('data-theme', 'light');
+                logSystem("Tema alterado para: LIGHT MODE (Alto Contraste)", "sys");
+            }
+        }
+
+        function changeZoom(dir) {
+            currentZoom += (dir * 2);
+            if(currentZoom < 12) currentZoom = 12;
+            if(currentZoom > 24) currentZoom = 24;
+            document.documentElement.style.setProperty('--font-scale', currentZoom + 'px');
+            logSystem(`Zoom interface ajustado: ${currentZoom}px`);
+        }
+
+        // --- LOGIN ---
+        function doLogin() {
+            document.getElementById('loginLoader').style.display = 'block';
+            setTimeout(() => {
+                document.getElementById('loginScreen').style.opacity = '0';
+                setTimeout(() => {
+                    document.getElementById('loginScreen').style.display = 'none';
+                    initSystem();
+                }, 800);
+            }, 1000);
+        }
+
+        // --- CORE SYSTEM ---
+        function initSystem() {
+            renderList();
+            logSystem("Inicializando rede de sensores...");
+            
+            // Simula crise após 8 seg
+            setTimeout(() => { triggerCrisis(); }, 8000);
+
+            // Loop de atualizações
+            setInterval(() => {
+                if(!isNetworkDown) {
+                    const ping = Math.floor(Math.random() * (40 - 20) + 20);
+                    document.getElementById('pingVal').innerText = ping;
+                    if(Math.random() > 0.8) {
+                        const msgs = ["Keep-alive ACK", "Sync DB...", "Reading updated", "Uplink OK"];
+                        logSystem(msgs[Math.floor(Math.random()*msgs.length)]);
+                    }
+                }
+            }, 2000);
+        }
+
+        function toggleNetwork() {
+            isNetworkDown = !isNetworkDown;
+            const btn = document.getElementById('netBtn');
+            const items = document.querySelectorAll('.sensor-item');
+            const pins = document.querySelectorAll('.pin');
+            const footerDot = document.querySelector('.status-dot');
+
+            if(isNetworkDown) {
+                btn.classList.add('offline');
+                footerDot.style.background = 'red';
+                logSystem("CRITICAL: GATEWAY CONNECTION LOST", "error");
+                showToast("⚠️ ERRO: Gateway Offline");
+                items.forEach(i => i.classList.add('offline'));
+                pins.forEach(p => p.classList.add('offline'));
+            } else {
+                btn.classList.remove('offline');
+                footerDot.style.background = 'var(--success)';
+                logSystem("Gateway connection restored.", "success");
+                showToast("Conexão restabelecida");
+                items.forEach(i => i.classList.remove('offline'));
+                pins.forEach(p => p.classList.remove('offline'));
+            }
+        }
+
+        // --- UI & MAPA ---
+        function renderList() {
+            const ul = document.getElementById('sensorList');
+            ul.innerHTML = '';
+            sensors.forEach(s => {
+                const li = document.createElement('li');
+                li.className = `sensor-item ${s.status === 'Crítico' ? 'critical' : ''}`;
+                li.innerHTML = `
+                    <div style="font-weight:bold; display:flex; justify-content:space-between">
+                        ${s.id} 
+                        <span style="font-size:0.8rem; color:${s.status==='Normal'?'var(--success)':'var(--danger)'}">● ${s.status}</span>
+                    </div>
+                    <div style="font-size:0.85rem; color:var(--text-muted)">${s.loc}</div>
+                `;
+                li.onclick = () => { if(!isNetworkDown) openSensor(s.id); };
+                li.setAttribute('data-name', s.loc.toLowerCase() + " " + s.id.toLowerCase());
+                ul.appendChild(li);
+            });
+        }
+
+        function filterList(val) {
+            const term = val.toLowerCase();
+            const items = document.querySelectorAll('.sensor-item');
+            items.forEach(item => {
+                item.style.display = item.getAttribute('data-name').includes(term) ? 'block' : 'none';
+            });
+        }
+
+        function logSystem(msg, type='') {
+            const con = document.getElementById('console');
+            const div = document.createElement('div');
+            div.className = `log-entry ${type}`;
+            div.innerHTML = `<span style="opacity:0.5">[${new Date().toLocaleTimeString()}]</span> ${msg}`;
+            con.prepend(div);
+        }
+
+        function toggleWeather(btn) {
+            const layer = document.getElementById('weatherLayer');
+            layer.classList.toggle('active');
+            btn.classList.toggle('active');
+            if(layer.classList.contains('active')) showToast("Radar Meteorológico: ON");
+        }
+
+        function triggerCrisis() {
+            if(isNetworkDown) return;
+            const s = sensors.find(x => x.id === 'S-204');
+            s.status = 'Crítico';
+            s.lvl = 280; 
+            renderList();
+            document.getElementById('pin-S-204').classList.add('critical');
+            logSystem("ALERTA: S-204 (Córrego do Onça) atingiu nível crítico!", "error");
+            showToast("⚠️ ALERTA: Nível Crítico S-204");
+        }
+
+        // --- MODAL ---
+        function openSensor(id) {
+            const s = sensors.find(x => x.id === id);
+            document.getElementById('m-title').innerText = s.loc;
+            document.getElementById('m-subtitle').innerText = `ID: ${s.id} | LoRaWAN v1.1`;
+            document.getElementById('m-level').innerText = s.lvl + " cm";
+            document.getElementById('m-bat').innerText = s.bat + " V";
+            
+            const crisisPanel = document.getElementById('crisis-panel');
+            if(s.status === 'Crítico') {
+                crisisPanel.style.display = 'block';
+                document.getElementById('m-level').style.color = 'var(--danger)';
+            } else {
+                crisisPanel.style.display = 'none';
+                document.getElementById('m-level').style.color = 'var(--success)';
+            }
+            document.getElementById('detailsModal').classList.add('active');
+            renderChart(s.status === 'Crítico');
+        }
+
+        function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+
+        function setTab(id, btn) {
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            btn.classList.add('active');
+        }
+
+        function renderChart(isCrit) {
+            const ctx = document.getElementById('sensorChart').getContext('2d');
+            if(chartInstance) chartInstance.destroy();
+            const data = isCrit ? [40, 45, 120, 200, 280] : [40, 42, 41, 43, 40];
+            const color = isCrit ? '#ef4444' : '#10b981';
+            
+            // Ajusta cor da grid baseado no tema
+            const isLight = document.body.getAttribute('data-theme') === 'light';
+            const gridColor = isLight ? '#cbd5e1' : '#334155';
+
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: ['-20m', '-15m', '-10m', '-5m', 'Agora'],
+                    datasets: [{
+                        label: 'Nível da Água (cm)',
+                        data: data,
+                        borderColor: color,
+                        backgroundColor: isCrit ? 'rgba(239,68,68,0.2)' : 'rgba(16,185,129,0.2)',
+                        fill: true, tension: 0.3
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: {display: false} },
+                    scales: { 
+                        y: { grid: {color: gridColor}, ticks: {color: isLight?'#000':'#ccc'} }, 
+                        x: { grid: {display:false}, ticks: {color: isLight?'#000':'#ccc'} } 
+                    }
+                }
+            });
+        }
+
+        function sendCmd(cmd) {
+            logSystem(`TX Downlink: ${cmd}...`, "sys");
+            setTimeout(() => { showToast(`Comando ${cmd} executado`); }, 500);
+        }
+
+        function downloadReport() {
+            const content = "data:text/csv;charset=utf-8,ID,Timestamp,Nivel\nS-204,12:00,45\nS-204,12:10,280";
+            const encodedUri = encodeURI(content);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", "report.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast("Relatório CSV baixado.");
+        }
+
+        function confirmEmergency() {
+            alert("PROTOCOLO DE DEFESA CIVIL ACIONADO.");
+            closeModal('detailsModal');
+            showToast("🚨 Ação Crítica Confirmada");
+        }
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.innerText = msg;
+            t.classList.add('show');
+            setTimeout(() => t.classList.remove('show'), 3000);
+        }
+
+        // --- TERMINAL ---
+        function toggleTerminal() {
+            const term = document.getElementById('terminalModal');
+            const input = document.getElementById('term-input');
+            if(term.style.display === 'flex') {
+                term.style.display = 'none';
+            } else {
+                term.style.display = 'flex';
+                input.focus();
+            }
+        }
+        document.getElementById('term-input').addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') {
+                const cmd = this.value;
+                const body = document.getElementById('term-body');
+                const line = document.createElement('div');
+                line.innerHTML = `<span style="color:#00ff41">root@srv01:~$</span> ${cmd}`;
+                body.appendChild(line);
+                const resp = document.createElement('div');
+                resp.style.color = "#ccc";
+                
+                if(cmd === 'clear') body.innerHTML = '';
+                else if(cmd === 'help') resp.innerHTML = "cmds: status, list, reboot, clear, exit";
+                else if(cmd === 'list') resp.innerHTML = "Sensores ativos: 7";
+                else if(cmd === 'exit') toggleTerminal();
+                else resp.innerHTML = `bash: ${cmd}: command not found`;
+                
+                if(cmd !== 'clear') body.appendChild(resp);
+                this.value = '';
+                body.scrollTop = body.scrollHeight; 
+            }
+        });
+    </script>
+</body>
+</html>
